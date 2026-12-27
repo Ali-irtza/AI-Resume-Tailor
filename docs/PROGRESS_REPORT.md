@@ -25,7 +25,7 @@ The main problem was factual safety: the prompt assumed applicants had confirmed
 
 ## What was tested
 
-The local acceptance run completed the fictional workflow and three private real-job-description cases. Tests covered input, evidence/gaps, generation, actual PDF preview, PDF/DOCX download, conservative cover-letter output, session isolation and clearing, and Word fallback when PDF glyphs are unsupported. Default/private workflows made no outbound writes. Desktop/mobile checks found no page-width overflow or JavaScript errors.
+All **36 Node tests passed**. The local acceptance run completed the fictional workflow and three private real-job-description cases. Tests covered input, evidence/gaps, generation, actual PDF preview, PDF/DOCX download, conservative cover-letter output, session isolation and clearing, and Word fallback when PDF glyphs are unsupported. Default/private workflows made no outbound writes. Desktop/mobile checks found no page-width overflow or JavaScript errors.
 
 Generated PDF text and bounds were checked; Word structure was read independently and output rendered. Private inputs were sourced from an earlier general baseline and compared with another version. Confidential workflow details and unsupported strong metrics were excluded from the test drafts. Original files were preserved; no later tailored resume was accepted as proof of new qualifications.
 
@@ -47,8 +47,10 @@ The project demonstrates an end-to-end document workflow, client-side parsing/ex
 6. Word/ATS implementations vary. Native structures and clean text were checked; universal parsing compatibility and real recruiting outcomes were not.
 7. The site uses free static hosting; free-plan quotas and policies can change. It has no paid backend, database or inference requirement.
 
-See [README](../README.md), [notebook audit](NOTEBOOK_AUDIT.md) and [validation notes](VALIDATION.md) for setup, evidence and exact scope.
+See [README](https://github.com/Ali-irtza/AI-Resume-Tailor#readme), [notebook audit](https://github.com/Ali-irtza/AI-Resume-Tailor/blob/main/docs/NOTEBOOK_AUDIT.md) and [validation notes](https://github.com/Ali-irtza/AI-Resume-Tailor/blob/main/docs/VALIDATION.md) for setup, evidence and exact scope.
 
 ## Release status
 
 The application is deployed on Vercel Hobby at https://ali-irtza-resume-tailor.vercel.app/. Public access was explicitly approved by the owner. The full synthetic acceptance workflow passed against the live site. Source is published at https://github.com/Ali-irtza/AI-Resume-Tailor, with synthetic screenshots, setup instructions, audit and validation notes. The owner approved the existing GitHub commit email in commit metadata; global account settings were left unchanged. No paid resources were added.
+
+The first hosted CI run exposed a Python cache-path configuration issue after its Node tests, audit and build had passed. The workflow now points explicitly to `requirements-browser.txt`. This was a CI setup defect rather than an application failure.
