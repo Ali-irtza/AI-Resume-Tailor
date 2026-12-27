@@ -13,10 +13,14 @@ test('invalid archive, fake DOCX, unknown extension and huge files rejected',asy
  assert.throws(()=>validateDocxZip(new ArrayBuffer(0)));
  for(const f of [{name:'cv.docx',size:9,arrayBuffer:async()=>new TextEncoder().encode('not-a-zip').buffer},{name:'cv.exe',size:10,arrayBuffer:async()=>new ArrayBuffer(10)},{name:'cv.pdf',size:5000001,arrayBuffer:async()=>{throw Error('Should never read oversized bytes');}}])await assert.rejects(extractResume(f));
 });
-test('UTF-8 TXT imports and invalid encoding fails',async()=>{
- const bytes=new TextEncoder().encode(RESUME);
- assert.equal(await extractResume({name:'CV.TXT',size:bytes.length,arrayBuffer:async()=>bytes.buffer}),RESUME);
- await assert.rejects(extractResume({name:'bad.txt',size:2,arrayBuffer:async()=>new Uint8Array([255,254]).buffer}));
+test('PDF and TXT inputs are rejected before reading their bytes',async()=>{
+ for(const name of ['cv.pdf','cv.PDF','cv.txt','cv.doc','cv.docx.pdf']) {
+  let read=false;
+  await assert.rejects(extractResume({name,size:100,arrayBuffer:async()=>{read=true;return new ArrayBuffer(100);}}),/DOCX Word document/);
+  assert.equal(read,false);
+ }
+ const blob=await makeDocx(parseResume(RESUME));
+ assert.ok((await extractResume({name:'CV.DOCX',size:blob.size,arrayBuffer:()=>blob.arrayBuffer()})).includes('Jordan Example'));
 });
 test('tracker is a draft and spreadsheet formula strings are escaped',async()=>{
  const text=await draftRecord('=DANGER()','@bad',54).text();assert.ok(text.includes('Draft - not sent'));assert.ok(text.includes("'=DANGER()"));assert.ok(text.includes("'@bad"));

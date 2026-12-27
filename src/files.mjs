@@ -1,4 +1,4 @@
-export const MAX_FILE_BYTES=5_000_000;
+export const MAX_FILE_BYTES=2_000_000;
 export function validateDocxZip(buffer) {
  const view=new DataView(buffer); if(view.byteLength<22||view.getUint32(0,true)!==0x04034b50)throw new Error('This is not a valid DOCX archive.');
  let eocd=-1;
@@ -20,53 +20,20 @@ export function validateDocxZip(buffer) {
  return true;
 }
 export async function extractResume(file) {
- if(!file||!file.size||file.size>MAX_FILE_BYTES)throw new Error('Choose a nonempty PDF, DOCX or TXT file of at most 5 MB.');
- const extension=file.name.split('.').at(-1).toLowerCase();const buffer=await file.arrayBuffer();let text='';
- if(extension==='txt') {
-  try{text=new TextDecoder('utf-8',{fatal:true}).decode(buffer);}catch{throw new Error('Text files must use UTF-8 encoding.');}
- } else if(extension==='docx') {
-  validateDocxZip(buffer);
-  try {
-   const {default:mammoth}=await import('mammoth/mammoth.browser.js');
-   if(typeof DOMParser==='undefined')text=(await mammoth.extractRawText({arrayBuffer:buffer})).value;
-   else {
-    // Preserve native list markers while extracting plain text, never rendered HTML.
-    // Images are replaced with inert data URLs before parsing the detached document.
-    const converted=await mammoth.convertToHtml({arrayBuffer:buffer},{convertImage:mammoth.images.imgElement(async()=>({src:'data:,'}))});
-    const root=new DOMParser().parseFromString(converted.value,'text/html');
-    text=[...root.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6')]
-     .filter(node=>node.tagName==='LI'||!node.closest('li'))
-     .map(node=>{
-      const copy=node.cloneNode(true);copy.querySelectorAll('ul,ol').forEach(x=>x.remove());
-      copy.querySelectorAll('br').forEach(x=>x.replaceWith('\n'));
-      return (node.tagName==='LI'?'- ':'')+copy.textContent;
-     }).join('\n');
-   }
+ if(!file||!file.size||file.size>MAX_FILE_BYTES)throw new Error('Choose a nonempty DOCX file of at most 2 MB.');
+ if(file.name.split('.').at(-1).toLowerCase()!=='docx')throw new Error('Upload a DOCX Word document. PDF and TXT inputs are not supported.');
+ const buffer=await file.arrayBuffer();validateDocxZip(buffer);
+ const {default:mammoth}=await import('mammoth/mammoth.browser.js');
+ let text;
+ try {
+  if(typeof DOMParser==='undefined')text=(await mammoth.extractRawText({arrayBuffer:buffer})).value;
+  else {
+   const converted=await mammoth.convertToHtml({arrayBuffer:buffer},{convertImage:mammoth.images.imgElement(async()=>({src:'data:,'}))});
+   const root=new DOMParser().parseFromString(converted.value,'text/html');
+   text=[...root.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6')].filter(n=>n.tagName==='LI'||!n.closest('li')).map(n=>{const c=n.cloneNode(true);c.querySelectorAll('ul,ol').forEach(x=>x.remove());c.querySelectorAll('br').forEach(x=>x.replaceWith(' '));return(n.tagName==='LI'?'- ':'')+c.textContent.replace(/\s+/g,' ').trim();}).join('\n');
   }
-  catch{throw new Error('Could not read this DOCX. Try an unencrypted Word document or paste its text.');}
- } else if(extension==='pdf') {
-  if(new TextDecoder().decode(buffer.slice(0,5))!=='%PDF-')throw new Error('This is not a valid PDF file.');
-  const { getDocument,GlobalWorkerOptions }=await import('pdfjs-dist/build/pdf.mjs');
-  GlobalWorkerOptions.workerSrc=(await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-  const task=getDocument({data:new Uint8Array(buffer),isEvalSupported:false,useSystemFonts:false,disableFontFace:true});
-  let pdf;
-  try {
-   pdf=await task.promise;
-   if(pdf.numPages>10)throw new Error('Use a resume of at most 10 pages.');
-   for(let i=1;i<=pdf.numPages;i++) {
-    const page=await pdf.getPage(i);const content=await page.getTextContent();let y=null;
-    for(const item of content.items) {
-     if(!('str' in item))continue;
-     const nextY=Math.round(item.transform[5]);if(y!==null&&Math.abs(y-nextY)>3)text+='\n';
-     text+=item.str+(item.hasEOL?'\n':' ');y=nextY;
-     if(text.length>30000)throw new Error('Extracted text exceeds the 30,000 character limit.');
-    }
-    text+='\n';
-   }
-  }catch(error){throw new Error(error.name==='PasswordException'?'Unlock the PDF locally before uploading it.':error.message||'Could not read this PDF.');}
-  finally{if(pdf)await pdf.destroy();else await task.destroy();}
-  if(text.trim().length<50)throw new Error('No usable text found. Scanned/image PDFs need OCR first; use DOCX or paste verified text.');
- } else throw new Error('Supported files: PDF, DOCX and UTF-8 TXT.');
- if(text.length>30000)throw new Error('Extracted text exceeds the 30,000 character limit.');
+ }catch{throw new Error('Could not read this DOCX. Upload an unencrypted Word resume.');}
+ if(text.length>30000)throw new Error('Extracted text exceeds 30,000 characters.');
+ if(text.trim().length<50)throw new Error('This DOCX has too little readable text.');
  return text;
 }
