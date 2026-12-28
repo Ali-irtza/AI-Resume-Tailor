@@ -43,7 +43,7 @@ export function parseWordXml(xml,stylesXml='',Parser=globalThis.DOMParser){
  const body=doc.getElementsByTagNameNS(W,'body')[0];if(!body)throw new Error('This is not a Word document body.');
  const styles=new Map();
  if(stylesXml){const s=parser.parseFromString(stylesXml,'application/xml');if(s.getElementsByTagName('parsererror').length)throw new Error('Invalid Word styles XML.');for(const node of s.getElementsByTagNameNS(W,'style')){const name=direct(node,'name')[0]?.getAttributeNS(W,'val');styles.set(node.getAttributeNS(W,'styleId'),name);}}
- const records=[];let tables=0;
+ const records=[],paragraphNodes=new Map();let tables=0;
  function container(node,path){
   let p=0,t=0;
   for(const child of node.children){
@@ -51,7 +51,9 @@ export function parseWordXml(xml,stylesXml='',Parser=globalThis.DOMParser){
    if(child.localName==='p'){
     const location=`${path}/p${++p}`,text=paragraphText(child);if(!text)continue;
     const props=direct(child,'pPr')[0],styleId=props?direct(props,'pStyle')[0]?.getAttributeNS(W,'val')||'Normal':'Normal';
-    records.push({id:`P${String(records.length+1).padStart(4,'0')}`,text,style:styles.get(styleId)||styleId,styleId,location,list:!!props&&direct(props,'numPr').length>0});
+    const id=`P${String(records.length+1).padStart(4,'0')}`;paragraphNodes.set(id,child);
+    const complex=['drawing','pict','object','fldChar','instrText','hyperlink'].some(tag=>child.getElementsByTagNameNS(W,tag).length>0);
+    records.push({id,text,complex,style:styles.get(styleId)||styleId,styleId,location,list:!!props&&direct(props,'numPr').length>0});
    }else if(child.localName==='tbl'){
     tables++;const table=++t;let row=0;
     for(const tr of direct(child,'tr')){row++;let cell=0;for(const tc of direct(tr,'tc'))container(tc,`${path}/t${table}/r${row}/c${++cell}`);}
@@ -62,7 +64,7 @@ export function parseWordXml(xml,stylesXml='',Parser=globalThis.DOMParser){
  const text=records.map(r=>r.text).join('\n');
  if(text.length>30000||records.length>400)throw new Error('Resume exceeds 30,000 characters or 400 paragraphs.');
  if(text.replace(/\s/g,'').length<50)throw new Error('This DOCX has too little readable text.');
- return{records,text,tables,hasUnparsedShapes:doc.getElementsByTagNameNS(W,'drawing').length>0||doc.getElementsByTagNameNS(W,'pict').length>0};
+ return{records,text,tables,xmlDocument:doc,paragraphNodes,hasUnparsedShapes:doc.getElementsByTagNameNS(W,'drawing').length>0||doc.getElementsByTagNameNS(W,'pict').length>0};
 }
 export function validateWordFile(file){
  if(!file||!Number.isFinite(file.size)||!file.size||file.size>MAX_FILE_BYTES)throw new Error('Choose a nonempty DOCX resume of at most 2 MB.');

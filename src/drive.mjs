@@ -5,6 +5,7 @@ export const PROJECT_NAME='AI Resume Tailor';
 const API='https://www.googleapis.com/drive/v3/files';
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{8,200}$/.test(id);
 const resumeName=name=>/^(resume|resumes)$/i.test(name||'');
+const coverName=name=>/^cover\s*letter\s*templates?$/i.test(name||'');
 const quote=value=>String(value).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
 const scripts=new Map();
 function script(url){
@@ -20,10 +21,10 @@ async function loadPicker(){
  await new Promise((resolve,reject)=>globalThis.gapi.load('picker',{callback:resolve,onerror:()=>reject(new Error('Google file chooser could not load.')),timeout:15000,ontimeout:()=>reject(new Error('Google file chooser timed out. Try again.'))}));
 }
 export class DriveSession{
- constructor(fetchImpl=globalThis.fetch.bind(globalThis)){this.fetch=fetchImpl;this.token='';this.expires=0;this.project=null;this.resume=null;this.version=0;this.controllers=new Set();this.cancelPicker=null;}
+ constructor(fetchImpl=globalThis.fetch.bind(globalThis)){this.fetch=fetchImpl;this.token='';this.expires=0;this.project=null;this.resume=null;this.letterFolder=null;this.version=0;this.controllers=new Set();this.cancelPicker=null;}
  get connected(){return !!this.token&&this.expires>Date.now();}
  get ready(){return this.connected&&!!this.project&&!!this.resume;}
- disconnect(){this.version++;this.cancelPicker?.();this.cancelPicker=null;for(const c of this.controllers)c.abort();this.controllers.clear();this.token='';this.expires=0;this.project=null;this.resume=null;}
+ disconnect(){this.version++;this.cancelPicker?.();this.cancelPicker=null;for(const c of this.controllers)c.abort();this.controllers.clear();this.token='';this.expires=0;this.project=null;this.resume=null;this.letterFolder=null;}
  assertVersion(version){if(version!==this.version||!this.connected)throw new Error('Drive session ended. Reconnect before continuing.');}
  async connect(clientId){
   this.disconnect();const version=this.version;
@@ -116,18 +117,42 @@ export class DriveSession{
   const form=new FormData();form.append('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}));form.append('file',file,file.name);
   return this.json('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size,parents',{method:'POST',body:form});
  }
+ async discoverLetters(){
+  if(!this.ready)throw new Error('Connect the project Resume folder first.');
+  const rows=await this.listQuery(`trashed = false and '${quote(this.project.id)}' in parents and mimeType = '${FOLDER_MIME}' and (name = 'Cover letter Template' or name = 'Cover Letter Template' or name = 'Cover Letter Templates')`);
+  if(rows.length===1)await this.useLetterFolder(rows[0].id);
+ }
+ async useLetterFolder(id){
+  if(!this.ready)throw new Error('Connect the project Resume folder first.');
+  const folder=await this.metadata(id);
+  if(folder.trashed||folder.mimeType!==FOLDER_MIME||!coverName(folder.name)||!folder.parents?.includes(this.project.id))throw new Error('Choose the cover-letter template folder inside this project.');
+  this.letterFolder=folder;
+ }
+ async listLetters(){
+  if(!this.ready||!this.letterFolder)throw new Error('Choose the cover-letter template folder first.');
+  const parent=this.letterFolder.id;
+  return(await this.listQuery(`trashed = false and '${quote(parent)}' in parents and mimeType = '${DOCX_MIME}'`)).filter(f=>f.mimeType===DOCX_MIME&&/\.docx$/i.test(f.name)&&f.parents?.includes(parent));
+ }
+ async loadLetter(id){
+  if(!this.ready||!this.letterFolder)throw new Error('Choose the cover-letter template folder first.');
+  const parent=this.letterFolder.id,version=this.version,meta=await this.metadata(id);
+  if(meta.trashed||meta.mimeType!==DOCX_MIME||!/\.docx$/i.test(meta.name)||!meta.parents?.includes(parent)||!Number(meta.size)||Number(meta.size)>2000000)throw new Error('Choose a DOCX directly inside the cover-letter template folder.');
+  const blob=await(await this.request(`${API}/${id}?alt=media`)).blob();this.assertVersion(version);
+  if(blob.size>2000000)throw new Error('Template exceeds 2 MB.');return new File([blob],meta.name,{type:DOCX_MIME});
+ }
  async choose(config,kind){
   if(!this.connected)throw new Error('Connect Google Drive first.');
   if(!config.googlePickerKey||!config.googleProjectNumber)throw new Error('Google file chooser is not configured for this deployment.');
-  if(kind==='resume'&&!this.project)throw new Error('Choose the project folder first.');
-  if(kind==='file'&&!this.ready)throw new Error('Choose the Resume folder first.');
+  if(['resume','letter-folder'].includes(kind)&&!this.project)throw new Error('Choose the project folder first.');
+  if(['file','letter-file'].includes(kind)&&!this.ready)throw new Error('Choose the Resume folder first.');
   const version=this.version;await loadPicker();this.assertVersion(version);
-  const picker=globalThis.google.picker,folder=kind!=='file';
+  const picker=globalThis.google.picker,folder=!['file','letter-file'].includes(kind);
   const view=new picker.DocsView(folder?picker.ViewId.FOLDERS:picker.ViewId.DOCS).setIncludeFolders(folder).setSelectFolderEnabled(folder).setMimeTypes(folder?FOLDER_MIME:DOCX_MIME);
-  if(kind==='resume')view.setParent(this.project.id);
+  if(['resume','letter-folder'].includes(kind))view.setParent(this.project.id);
+  if(kind==='letter-file'){if(!this.letterFolder)throw new Error('Choose the cover-letter template folder first.');view.setParent(this.letterFolder.id);}
   if(kind==='file')view.setParent(this.resume.id);
   const picked=await new Promise(resolve=>{
-   const chooser=new picker.PickerBuilder().addView(view).setOAuthToken(this.token).setDeveloperKey(config.googlePickerKey).setAppId(config.googleProjectNumber).setOrigin(globalThis.location.origin).setTitle(kind==='project'?'Choose AI Resume Tailor':kind==='resume'?'Choose Resume inside AI Resume Tailor':'Choose a DOCX inside Resume').setCallback(data=>{
+   const chooser=new picker.PickerBuilder().addView(view).setOAuthToken(this.token).setDeveloperKey(config.googlePickerKey).setAppId(config.googleProjectNumber).setOrigin(globalThis.location.origin).setTitle(kind==='project'?'Choose AI Resume Tailor':kind==='resume'?'Choose Resume inside AI Resume Tailor':kind==='letter-folder'?'Choose the project cover-letter template folder':kind==='letter-file'?'Choose a DOCX cover-letter template':'Choose a DOCX inside Resume').setCallback(data=>{
     if(data.action===picker.Action.PICKED){resolve(data.docs?.[0]||null);chooser.dispose?.();}
     else if(data.action===picker.Action.CANCEL){resolve(null);chooser.dispose?.();}
    }).build();this.cancelPicker=()=>{chooser.dispose?.();resolve(null);};chooser.setVisible(true);
@@ -135,6 +160,7 @@ export class DriveSession{
   this.cancelPicker=null;this.assertVersion(version);if(!picked)return null;
   if(kind==='project'){if(picked.name!==PROJECT_NAME)throw new Error('Choose AI Resume Tailor only.');await this.useProject(picked.id);}
   if(kind==='resume'){if(!resumeName(picked.name))throw new Error('Choose Resume only.');await this.useResume(picked.id);}
+  if(kind==='letter-folder'){if(!coverName(picked.name))throw new Error('Choose the cover-letter template folder only.');await this.useLetterFolder(picked.id);}
   return picked;
  }
 }

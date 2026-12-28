@@ -1,44 +1,49 @@
 # AI Resume Tailor
 
-**Choose the source you trust. Keep the original Word template.**
+**Your experience. Your Word template. A clearer fit.**
 
 [![Quality checks](https://github.com/Ali-irtza/AI-Resume-Tailor/actions/workflows/ci.yml/badge.svg)](https://github.com/Ali-irtza/AI-Resume-Tailor/actions/workflows/ci.yml)
 
-This branch implements the owner's requested **input phase**. Google Drive is mandatory. The existing production site remains on its earlier release while dedicated Google OAuth/Picker configuration is blocked. This branch does not claim that AI rewriting or document export has been restored.
+A reviewed resume and cover-letter workflow built around the applicant’s original DOCX. Groq proposes changes; the applicant accepts them. Stable paragraph IDs connect edits, comparisons and evidence without replacing the uploaded template.
 
-![Input workspace with fictional data](docs/desktop.png)
+**Release status:** this branch is staged separately from the earlier production release. Dedicated Google OAuth/Picker settings and live provider/converter verification are pending. Simulated integration tests are not proof that public login or Groq works. See [progress](docs/PROGRESS_REPORT.md) and [validation](docs/VALIDATION.md).
 
-## Input workflow
+![Fictional review workspace](docs/full-desktop.png)
 
-1. Connect the user's own Google Drive with **per-file `drive.file` permission**, not full-Drive access.
-2. Select **AI Resume Tailor** and its **Resume** folder in Google's chooser. Create the folders if they are missing. An existing `Resumes` folder is recognized as the legacy name and reused; duplicate folders are not silently created.
-3. Select a DOCX sample directly in that Resume folder, or upload a DOCX from the computer. Both routes stay locked until Drive/folder access is ready.
-4. Choose **one page or two pages**; there is no automatic page choice.
-5. Continue to the job-description input. The complete original DOCX remains in page memory as the formatting master for the next tailoring phase.
+## Workflow
 
-The app does not fetch the contents of Applications or Cover letter Template. File metadata/parent membership are checked before downloading a chosen source. Files outside the selected Resume folder, shortcuts, PDF, legacy DOC, TXT, macro-enabled documents and invalid archives are rejected.
+1. Connect the user’s Google Drive using only per-file `drive.file` permission. Select or explicitly create **AI Resume Tailor / Resume**. Existing **Resumes** is supported as the legacy name.
+2. Choose a DOCX directly inside Resume, or upload one from the computer. Drive connection is mandatory for both routes. PDF, legacy DOC, TXT and macro-enabled inputs are rejected. Choose **one or two pages**; neither is preselected.
+3. Exclude confidential paragraphs before consenting to AI processing. Groq classifies body and table paragraphs; review the classifications, particularly protected work history.
+4. Paste a job description. Review its extracted role, company, required/preferred skills and eligibility requirements. Inspect the original and current **keyword evidence coverage** scores and missing skills.
+5. Request an audit. Only professional title, summary, skills and project descriptions are AI-editable. Inspect each proposed change and its source IDs, then accept or reject it. Unsupported requirements stay in a confirmation list, never automatically become qualifications.
+6. Compare original/current paragraphs and adjust wording in place. Original formatting is the default. Font, size or margin changes require an explicit choice. User corrections to protected fields require enabling manual corrections.
+7. Review facts, then download DOCX. With the private converter configured and separate consent, preview the actual PDF, verify its rendered page count and download it. An over-limit rendered draft blocks downloads until corrected; an unrendered Word draft clearly has unverified pagination.
+8. Approve the resume before opening the project’s **Cover letter Template** folder (legacy plural names supported). Select the user’s DOCX template, review proposed changes supported by the accepted resume, resolve every proposal, and export Word/PDF while retaining paragraph structure.
 
-A computer upload is not saved automatically. **Save an unchanged copy to Resume** explicitly creates a new file in that folder; it does not overwrite or delete samples. Returning users connect again and explicitly choose their source. No resume is silently selected or loaded.
+Applications is never scanned or written. Computer uploads are not saved automatically. Explicit **Save an unchanged copy to Resume** creates a new file and never overwrites/deletes the source. There is no employer sending, application tracker or automatic application submission.
 
-## Original template and paragraph records
+## How it works
 
-DOCX ZIP/XML is read locally. Nonempty body paragraphs and table-cell paragraphs receive stable IDs (`P0001`, etc.), with their Word style and source location. Unknown headings are retained without hardcoded section classification. Read-only text inspection does not rebuild or modify the document. Complex drawings/text boxes are retained in the original file but their text is outside this paragraph preview.
+React/Vite handles the responsive workspace, Google Identity Services/Picker, DOCX parsing and editing. ZIP/XML parsing assigns stable IDs (`P0001`, etc.) to nonempty body/table paragraphs. Original document parts are preserved; approved text edits patch only `word/document.xml`. Mixed run formatting is aligned with retained words. Complex linked/field/drawing paragraphs remain intact and cannot be rewritten by this editor.
 
-The old anonymous project-ranking path, keyword-only tailoring engine, fixed replacement template, cover-letter/tracker features and proposed conversion backend were removed from this input branch. They are not substitutes for the notebook's actual generative workflow. The latest user-provided Free Colab notebook is the reference for the next phase: AI classification, job analysis, permitted edits, user review, original-DOCX edits and PDF/DOCX outputs. See [reference audit](docs/NOTEBOOK_AUDIT.md).
+Vercel server functions verify the transient user Drive credential against the selected project/Resume folder, then call Groq with fixed task prompts and validated JSON. The owner’s key stays server-side. The implementation adapts the latest 39-cell Colab notebook’s classification, job analysis, permitted rewrites and original-file editing; it uses Groq instead of a local Colab GPU. See [notebook audit](docs/NOTEBOOK_AUDIT.md).
 
-## Privacy
+The score measures exact skill mentions with inspectable paragraph evidence: required skills receive 75% and preferred skills 25% when both exist; a single category receives all weight. Before and after use identical requirements. A clearer rewrite can correctly keep the same score. This is not an employer ATS score, hiring probability, semantic qualification check or eligibility verdict.
 
-- Tokens stay in memory and are sent only to Google APIs through authorization headers. The app does not persist them in localStorage/sessionStorage, its server or source control.
-- Google chooses the account and obtains consent. The app never uses the developer's Drive account for other users.
-- The only file-content download is a user-selected DOCX directly inside the selected Resume folder. Original manual uploads are read locally; explicit saving goes to the connected user's Resume folder.
-- This phase has no model call, conversion service, database, analytics or automatic application sending.
-- Clear/disconnect removes page state and cancels pending requests. Existing Drive files remain. Browser/device behavior and downloads have their own retention.
+The optional non-root LibreOffice service converts the edited DOCX in an isolated temporary directory, counts pages and deletes temporary files after each request. Vercel proxies it using a private shared token. The browser never receives the converter credential.
 
-`drive.file` does not automatically expose every old file in a folder. Google's chooser authorizes existing folders/files. A DOCX missing from the authorized sample list can be selected through the chooser inside Resume; membership is then rechecked. See [setup and permission details](docs/GOOGLE_SETUP.md).
+## Privacy and limitations
 
-## Run locally
+Uploads, Drive tokens and drafts are held in memory, without an application database or browser persistent storage. Only explicit copy saving writes a source to the connected user’s Drive. Contact patterns are masked before Groq requests, but names/work history may remain identifiable; exclude confidential paragraphs first. The transient Drive token goes to this app’s server and Google for verification, never Groq. PDF rendering sends the actual document, including contacts, to Vercel and the private converter only after separate consent. Provider/hosting technical retention policies still apply; secure erasure is not claimed.
 
-Node.js 24 is used in CI.
+Automated checks reject protected edits, new numbers, unsupported known technologies/scope, removed skills and evidence crossing project boundaries. They cannot establish that every source claim or generated sentence is true. Review the source, classifications and every change. Formatting of complex Word features and font substitution in LibreOffice can differ from Microsoft Word. There is no automatic guarantee that text fits a page target.
+
+Public tests, examples and screenshots are fictional. Private resumes, private Drive IDs, saved notebook output and keys are excluded from source control. See [security](SECURITY.md).
+
+## Setup
+
+Node.js 24 and Python 3.12 are used in CI.
 
 ```bash
 npm ci --ignore-scripts
@@ -46,7 +51,9 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Set the three public Google settings in `.env.local` for real Google access. Vite supplies the local `/api/config` endpoint. Production uses the equivalent Vercel function. Google setup is required; the UI does not bypass it when configuration is missing.
+Configure the dedicated Google project using [Google setup](docs/GOOGLE_SETUP.md). Add `GROQ_API_KEY` as a server-side Vercel Production/Preview secret and redeploy. `GROQ_MODEL` supports `openai/gpt-oss-120b` (default) or `openai/gpt-oss-20b`; no fallback provider or automatic retries are used. `/api/config` exposes only public Google configuration and readiness booleans.
+
+PDF support needs `backend/Dockerfile`, a private `CONVERTER_TOKEN`, and Vercel’s `CONVERTER_URL`/matching token. `/healthz` reports readiness; `/convert` requires authentication. Use only a Free service if deploying this reference setup. Vercel Hobby/Groq/Render quotas and availability apply; no perpetual-free guarantee or paid upgrade is implied. Do not enable paid resources automatically.
 
 ```bash
 npm test
@@ -54,15 +61,10 @@ npm audit --audit-level=low
 npm run build
 python -m pip install -r requirements-browser.txt
 python -m playwright install --with-deps chromium
+# Install LibreOffice Writer plus Liberation/Carlito fonts for PDF tests.
+python -m unittest backend.test_server -v
 python scripts/browser_checks.py
+python scripts/tailoring_browser.py
 ```
 
-Tests use fictional DOCX data and simulated Google responses. Current local result: **27 unit tests passed**, with desktop/mobile checks for mandatory access, folder boundaries, original-byte preservation, table paragraphs, source selection, page choice, expiry and account isolation. Real Google OAuth/Picker/save/download remains unverified because Google Cloud console access returns HTTP 403. See [validation](docs/VALIDATION.md).
-
-## Deployment status
-
-The input correction is staged separately from production. The cloud browser cannot register the required dedicated Google client/API configuration. The existing ChatGPT Drive connection cannot serve as the public site's Google login. Configure the app's own OAuth/Picker project, then verify the real flow before merging/deploying this phase.
-
-No new paid resource or conversion service was created. The project uses Vercel Hobby; free-plan limits and policies still apply.
-
-MIT licensed. UI fonts retain their SIL Open Font License notice. Public screenshots and the example DOCX contain fictional data only. Private resumes, notebook outputs, file IDs and API secrets are not published.
+The browser suites simulate Google/Groq but exercise actual Word edits and local LibreOffice PDF rendering. Production credentials are not test fixtures. MIT licensed; bundled fonts retain their SIL Open Font License.

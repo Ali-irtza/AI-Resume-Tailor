@@ -22,4 +22,7 @@ jobs:
           cache-dependency-path: requirements-browser.txt
       - run: pip install -r requirements-browser.txt
       - run: python -m playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y libreoffice-writer fonts-liberation fonts-crosextra-carlito
+      - run: python -m unittest backend.test_server -v
       - run: python scripts/browser_checks.py
+      - run: python scripts/tailoring_browser.py

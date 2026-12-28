@@ -9,3 +9,9 @@ The prior web rebuild reduced this to keyword coverage and reordering. That did 
 Fictional checks of the notebook's validation demonstrated three limitations: an unsupported added skill can pass; Java retention can falsely match JavaScript through substring checks; and replacement text simplifies mixed runs to the first run's formatting. Protected-section safety also depends on correctly reviewed classification. These need addressing in the next AI/edit/export phase.
 
 The current branch adds mandatory user Drive connection, project/Resume folder boundaries, DOCX-only manual/Drive input, explicit source selection and one-/two-page choice. It does not add full-Drive permission, read sibling project folders, deploy a converter, or call an AI provider. No original source/notebook was modified.
+
+## Current implementation
+
+The reviewed notebook workflow is now adapted to Groq server calls, with original-DOCX editing rather than a replacement template. It adds exact skill boundaries (Java does not match JavaScript), source evidence for newly added skills, guards for numbers/known technologies/scope/seniority, project-local evidence, old/new comparisons and mixed-run formatting tests. Protected sections remain locked for AI proposals. Human corrections are explicitly separate. None of these checks can verify the truth of the original resume or every semantic implication of generated prose.
+
+The user-requested Drive library and sequential template-based cover letter extend the notebook. They are not claimed to have existed in its original code. Live Google/Groq verification remains pending deployment configuration.
