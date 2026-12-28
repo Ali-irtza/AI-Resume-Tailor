@@ -1,118 +1,70 @@
 # AI Resume Tailor
 
-**Private, evidence-first resume tailoring. Make relevant experience easier to find without inventing qualifications.**
+**Your experience. Your Word template. A clearer fit.**
 
 [![Quality checks](https://github.com/Ali-irtza/AI-Resume-Tailor/actions/workflows/ci.yml/badge.svg)](https://github.com/Ali-irtza/AI-Resume-Tailor/actions/workflows/ci.yml)
 
-[Open the live demo](https://ali-irtza-resume-tailor.vercel.app/) · [Notebook audit](docs/NOTEBOOK_AUDIT.md) · [Progress report](docs/PROGRESS_REPORT.md)
+A reviewed resume and cover-letter workflow built around the applicant’s original DOCX. Groq proposes changes; the applicant accepts them. Stable paragraph IDs connect edits, comparisons and evidence without replacing the uploaded template.
 
-Built by **Ali Irtza** with React, Vite, PDF.js, Mammoth, pdf-lib and docx. The complete default workflow runs in the browser. No account, database, backend, GPU or API key is required.
+**Release status:** this branch is staged separately from the earlier production release. Dedicated Google OAuth/Picker settings and live provider/converter verification are pending. Simulated integration tests are not proof that public login or Groq works. See [progress](docs/PROGRESS_REPORT.md) and [validation](docs/VALIDATION.md).
 
-![Desktop workspace with a fictional candidate](docs/desktop.png)
+![Fictional review workspace](docs/full-desktop.png)
 
-## What it does
+## Workflow
 
-1. **Read** a text-based PDF, DOCX or UTF-8 TXT resume, or paste text. Review section detection and source blocks before using them.
-2. **Analyze** a pasted job description. Inspect keyword matches linked to source evidence and requirements not evidenced in the resume. Correct the detected keyword lists when needed.
-3. **Tailor** by prioritizing whole project groups and reordering existing skills. Employer/title/date relationships remain intact. Explicitly excluded blocks stay out.
-4. **Preview** the actual generated PDF, inspect the exact draft text and changes, then download PDF or editable DOCX. A conservative cover letter and local draft-tracker CSV are also available.
-5. **Clear** the session to drop application references to the data. Reloading starts fresh. Nothing is automatically saved to Drive or sent to an employer.
+1. Connect the user’s Google Drive using only per-file `drive.file` permission. Select or explicitly create **AI Resume Tailor / Resume**. Existing **Resumes** is supported as the legacy name.
+2. Choose a DOCX directly inside Resume, or upload one from the computer. Drive connection is mandatory for both routes. PDF, legacy DOC, TXT and macro-enabled inputs are rejected. Choose **one or two pages**; neither is preselected.
+3. Exclude confidential paragraphs before consenting to AI processing. Groq classifies body and table paragraphs; review the classifications, particularly protected work history.
+4. Paste a job description. Review its extracted role, company, required/preferred skills and eligibility requirements. Inspect the original and current **keyword evidence coverage** scores and missing skills.
+5. Request an audit. Only professional title, summary, skills and project descriptions are AI-editable. Inspect each proposed change and its source IDs, then accept or reject it. Unsupported requirements stay in a confirmation list, never automatically become qualifications.
+6. Compare original/current paragraphs and adjust wording in place. Original formatting is the default. Font, size or margin changes require an explicit choice. User corrections to protected fields require enabling manual corrections.
+7. Review facts, then download DOCX. With the private converter configured and separate consent, preview the actual PDF, verify its rendered page count and download it. An over-limit rendered draft blocks downloads until corrected; an unrendered Word draft clearly has unverified pagination.
+8. Approve the resume before opening the project’s **Cover letter Template** folder (legacy plural names supported). Select the user’s DOCX template, review proposed changes supported by the accepted resume, resolve every proposal, and export Word/PDF while retaining paragraph structure.
 
-Use the **synthetic example** buttons to explore AI/ML, Python backend and AI evaluation roles. All public candidate/job examples are fictional. Download an [example TXT](public/examples/fictional-resume.txt) to try an upload.
+Applications is never scanned or written. Computer uploads are not saved automatically. Explicit **Save an unchanged copy to Resume** creates a new file and never overwrites/deletes the source. There is no employer sending, application tracker or automatic application submission.
 
-## Truthfulness is a code constraint
+## How it works
 
-The default workflow deliberately does **not** use free-form AI rewriting. A generated draft must contain every included source block exactly once, with the same text, section and entry association. Only skills-list item permutations are permitted to change text. Titles, employers, dates, numbers, achievements and qualifications cannot be added by the tailoring engine.
+React/Vite handles the responsive workspace, Google Identity Services/Picker, DOCX parsing and editing. ZIP/XML parsing assigns stable IDs (`P0001`, etc.) to nonempty body/table paragraphs. Original document parts are preserved; approved text edits patch only `word/document.xml`. Mixed run formatting is aligned with retained words. Complex linked/field/drawing paragraphs remain intact and cannot be rewritten by this editor.
 
-Project groups move together; a bullet cannot be reassigned to a different project. Employment entries retain their original order. Missing keywords stay in the analysis, not in the resume. The app does not manufacture a higher score by adding job requirements. Your coverage can remain unchanged after tailoring.
+Vercel server functions verify the transient user Drive credential against the selected project/Resume folder, then call Groq with fixed task prompts and validated JSON. The owner’s key stays server-side. The implementation adapts the latest 39-cell Colab notebook’s classification, job analysis, permitted rewrites and original-file editing; it uses Groq instead of a local Colab GPU. See [notebook audit](docs/NOTEBOOK_AUDIT.md).
 
-This guards against **new** claims; it cannot establish whether an uploaded resume's existing claims are true. Users must review source statements, metrics and grouping. Ambiguous parsing is a reason to correct the source text, not to trust the output blindly.
+The score measures exact skill mentions with inspectable paragraph evidence: required skills receive 75% and preferred skills 25% when both exist; a single category receives all weight. Before and after use identical requirements. A clearer rewrite can correctly keep the same score. This is not an employer ATS score, hiring probability, semantic qualification check or eligibility verdict.
 
-## Optional AI, with less data
+The optional non-root LibreOffice service converts the edited DOCX in an isolated temporary directory, counts pages and deletes temporary files after each request. Vercel proxies it using a private shared token. The browser never receives the converter credential.
 
-The original notebook used Groq for generative rewriting. This web version retains optional Groq assistance for **anonymous project ranking only**, constrained to a validated permutation of existing project IDs.
+## Privacy and limitations
 
-- Opt in explicitly with your own existing Groq key. Default operation does not call Groq.
-- Inspect the entire outgoing payload first: public catalog skill names, required/preferred labels, opaque project IDs and skill mentions per project.
-- No resume text, name, contact details, employer names, dates, raw job description or custom keywords are sent by this feature.
-- Requests go directly from the browser to Groq. The app does not store the key, put it in URLs or use a server-held credential.
-- Unsupported fields, invented IDs, duplicates, malformed JSON, authentication failures and rate limits fail safely. There are no automatic retries or silent provider substitutions.
+Uploads, Drive tokens and drafts are held in memory, without an application database or browser persistent storage. Only explicit copy saving writes a source to the connected user’s Drive. Contact patterns are masked before Groq requests, but names/work history may remain identifiable; exclude confidential paragraphs first. The transient Drive token goes to this app’s server and Google for verification, never Groq. PDF rendering sends the actual document, including contacts, to Vercel and the private converter only after separate consent. Provider/hosting technical retention policies still apply; secure erasure is not claimed.
 
-Supported model choices are `openai/gpt-oss-20b` and `openai/gpt-oss-120b`, subject to Groq availability and the user's account quotas. **No live provider request was verified without a key.** Request/response handling, consent and payload minimization are covered with mocked integration tests. The fully tested local workflow remains usable without AI.
+Automated checks reject protected edits, new numbers, unsupported known technologies/scope, removed skills and evidence crossing project boundaries. They cannot establish that every source claim or generated sentence is true. Review the source, classifications and every change. Formatting of complex Word features and font substitution in LibreOffice can differ from Microsoft Word. There is no automatic guarantee that text fits a page target.
 
-## Match analysis, honestly labeled
+Public tests, examples and screenshots are fictional. Private resumes, private Drive IDs, saved notebook output and keys are excluded from source control. See [security](SECURITY.md).
 
-The displayed percentage is **keyword evidence coverage**, not an ATS score, hiring probability or assessment of competence. It uses a finite skill/alias catalog and editable required/preferred lists. When both lists exist, required coverage carries 75% weight and preferred 25%; a single list carries 100%. No detected/reviewed requirements means no percentage.
+## Setup
 
-Evidence links show source text. Obvious negated/learning-only mentions are excluded heuristically, but this is not semantic entailment or verification. Years, seniority and other eligibility constraints are separate review notes. A high keyword match does not override an unmet experience, location, authorization or degree requirement.
-
-## Run locally
-
-Requires **Node.js 22+** (24 is used in CI).
+Node.js 24 and Python 3.12 are used in CI.
 
 ```bash
 npm ci --ignore-scripts
+cp .env.example .env.local
 npm run dev
 ```
 
-For a production build:
+Configure the dedicated Google project using [Google setup](docs/GOOGLE_SETUP.md). Add `GROQ_API_KEY` as a server-side Vercel Production/Preview secret and redeploy. `GROQ_MODEL` supports `openai/gpt-oss-120b` (default) or `openai/gpt-oss-20b`; no fallback provider or automatic retries are used. `/api/config` exposes only public Google configuration and readiness booleans.
+
+PDF support needs `backend/Dockerfile`, a private `CONVERTER_TOKEN`, and Vercel’s `CONVERTER_URL`/matching token. `/healthz` reports readiness; `/convert` requires authentication. Use only a Free service if deploying this reference setup. Vercel Hobby/Groq/Render quotas and availability apply; no perpetual-free guarantee or paid upgrade is implied. Do not enable paid resources automatically.
 
 ```bash
 npm test
 npm audit --audit-level=low
 npm run build
-npm run preview
-```
-
-No environment variables or application secrets are required. Libraries, PDF worker and OFL-licensed Noto Sans fonts are served from the same origin. Heavy file/document libraries load on demand; the initial application JavaScript is approximately 76 KB gzipped in the verified build, excluding fonts and lazy-loaded libraries.
-
-## Validation
-
-- **36 automated Node tests:** evidence invariants, missing-skill handling, grouping, source exclusions, keyword boundaries/aliases/negation, threshold-free coverage math, prompt-like inputs, AI schema/error handling, bounded file validation, DOCX text round-trip, safe tracker export and long-token wrapping.
-- **Browser workflow:** desktop and mobile, synthetic examples, real PDF preview, PDF/DOCX/cover-letter exports, consent-gated mocked AI, invalid DOCX, unreadable PDF, DOCX/PDF re-import with project-group checks, session clearing and network-write checks.
-- **Private acceptance tests:** an earlier non-job-specific baseline was compared with another baseline version, then tested against three currently accessible employer job pages. Source claims were not treated as independently verified. Confidential descriptions and unsupported strong metrics were excluded from the test drafts. No private inputs, outputs, screenshots, contacts or test-specific coverage results are in this repository.
-- **Document checks:** generated PDF text and page bounds, Word paragraph/heading/bullet structure, rendered synthetic Word output, and private Word rendering/layout checks.
-- **Dependency audit:** zero reported npm advisories at the recorded validation point; this is not a permanent security guarantee.
-
-See [validation and job-source notes](docs/VALIDATION.md), the [notebook audit](docs/NOTEBOOK_AUDIT.md) and the [progress report](docs/PROGRESS_REPORT.md).
-
-Optional browser tests need Python 3.12:
-
-```bash
-pip install -r requirements-browser.txt
-python -m playwright install chromium
-npm run build
+python -m pip install -r requirements-browser.txt
+python -m playwright install --with-deps chromium
+# Install LibreOffice Writer plus Liberation/Carlito fonts for PDF tests.
+python -m unittest backend.test_server -v
 python scripts/browser_checks.py
+python scripts/tailoring_browser.py
 ```
 
-The script starts a temporary local server. Set `BASE_URL` to test a deployed site, `BROWSER_EXECUTABLE` for an existing Chromium installation, and `--screenshots` to regenerate **synthetic-only** documentation screenshots. Keep private test inputs outside the repository. CI uses only fictional fixtures.
-
-## Limits to understand
-
-- Text extraction and section/group detection can misread columns, tables, unusual headings or wrapped lines. Review and correct extracted text before generating.
-- Scanned/image-only PDFs need OCR first; encrypted PDFs must be unlocked locally. No silent OCR guesswork.
-- Limits: 5 MB per file, 10 input PDF pages, 30,000 resume characters, 400 source blocks, 20,000 job-description characters and 80 reviewed keywords.
-- PDF export supports the bundled font's character coverage. Unsupported glyphs or PDF creation failure leave Word export available with a visible warning. Complex-script shaping is not guaranteed.
-- Export rebuilds a clean single-column layout, not the original design. It allows multiple readable pages instead of shrinking text to force one page. Word pagination varies by installed fonts and renderer.
-- “ATS-friendly” means selectable PDF text and native Word paragraphs, headings and bullets. No app can guarantee every employer's ATS behavior; no proprietary ATS was tested.
-- Free-form claim rewriting, automatic cloud saving, Google OAuth and public document sharing are intentionally absent. A bounded cover-letter template uses original project evidence; it is not a bespoke generative writing service.
-- Browser memory is not secure erasure. Device/browser extensions, downloaded files, hosting access logs and optional Groq handling have their own retention and security characteristics.
-
-## Free deployment
-
-This is a static Vite app. Deploy `dist/` with build command `npm run build`; `vercel.json` configures Vercel output and browser security headers. Use **Vercel Hobby**, its included domain and no paid add-ons. There are no server functions, persistent stores, premium model integrations, scheduled jobs or billing credentials to configure. Free-host quotas and terms still apply.
-
-## Repository map
-
-| Path | Responsibility |
-| --- | --- |
-| `src/core.mjs` | Parsing, evidence analysis, grouping, source-locked plan validation and conservative letter assembly |
-| `src/files.mjs` | Bounded TXT/DOCX/PDF import and DOCX archive checks |
-| `src/documents.mjs` | Native Word and selectable PDF generation |
-| `src/ai.mjs` | Optional Groq ranking and strict response validation |
-| `src/main.jsx`, `src/Preview.jsx` | Workflow, consent, state clearing and actual PDF preview |
-| `tests/`, `scripts/browser_checks.py` | Unit, integration and browser acceptance checks |
-| `public/examples/` | Fictional test material only |
-| `docs/` | Audit, validation, progress report and synthetic screenshots |
-
-Project code is MIT licensed. Noto Sans fonts use the bundled SIL Open Font License. Original Drive notebooks/resumes remain untouched and are not copied into this public repository.
+The browser suites simulate Google/Groq but exercise actual Word edits and local LibreOffice PDF rendering. Production credentials are not test fixtures. MIT licensed; bundled fonts retain their SIL Open Font License.

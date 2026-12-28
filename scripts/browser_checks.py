@@ -1,204 +1,143 @@
-"""End-to-end checks against dist/ or BASE_URL. Public fixtures are fictional.
-
-Optional --private-dir points to an operator-owned directory outside this repo.
-Private inputs and outputs are never printed or copied into public artifacts.
+"""Synthetic checks for the input phase. Google OAuth/Picker/Drive are mocked.
+No actual Google account or private resume is used by this suite.
 """
-import argparse
+import argparse,email,json,os,re
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import json
-import os
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-import re
 from threading import Thread
-
+from urllib.parse import urlparse,parse_qs
 from docx import Document
-import fitz
+from docx.shared import Inches,Pt
 from playwright.sync_api import sync_playwright
 
+DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+FOLDER='application/vnd.google-apps.folder'
+CONFIG={'googleClientId':'mock-client.apps.googleusercontent.com','googlePickerKey':'public-mock-picker-key','googleProjectNumber':'123456'}
+GSI="""window.google=window.google||{};google.accounts={oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:o=>({requestAccessToken:()=>{window.__requestedScope=o.scope;o.callback({access_token:window.__mockAccount||'account-a',expires_in:3600,scope:o.scope})}})}};"""
+PICKER="""window.gapi={load:(name,options)=>{google.picker={ViewId:{FOLDERS:'folders',DOCS:'docs'},Action:{PICKED:'picked',CANCEL:'cancel'},DocsView:class{constructor(type){this.type=type}setIncludeFolders(){return this}setSelectFolderEnabled(){return this}setMimeTypes(){return this}setParent(id){window.__pickerParent=id;return this}},PickerBuilder:class{addView(){return this}setOAuthToken(){return this}setDeveloperKey(){return this}setAppId(){return this}setOrigin(){return this}setTitle(){return this}setCallback(cb){this.cb=cb;return this}build(){return{setVisible:()=>queueMicrotask(()=>{const item=window.__pickerQueue?.shift();this.cb(item?{action:'picked',docs:[item]}:{action:'cancel'})}),dispose(){}}}}};options.callback()}};"""
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--private-dir', type=Path)
-    parser.add_argument('--screenshots', action='store_true')
-    args = parser.parse_args()
-    public_output = Path('test-results')
-    public_output.mkdir(exist_ok=True)
-    url = os.environ.get('BASE_URL')
-    server = None
-    if not url:
-        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory='dist'))
-        Thread(target=server.serve_forever, daemon=True).start()
-        url = f'http://127.0.0.1:{server.server_port}'
-    with sync_playwright() as p:
-        options = {'headless': True}
-        if os.environ.get('BROWSER_EXECUTABLE'):
-            options['executable_path'] = os.environ['BROWSER_EXECUTABLE']
-        if os.environ.get('BROWSER_PROXY'):
-            options['proxy'] = {'server': os.environ['BROWSER_PROXY']}
-        browser = p.chromium.launch(**options)
-        page = browser.new_page(viewport={'width': 1440, 'height': 1000}, ignore_https_errors=os.environ.get('BROWSER_IGNORE_HTTPS_ERRORS') == '1')
-        page.set_default_timeout(40000)
-        errors = []
-        page.on('pageerror', lambda error: errors.append(type(error).__name__))
-        requests = []
-        page.on('request', lambda request: requests.append({'url': request.url, 'method': request.method}))
-        page.goto(url)
-        page.get_by_role('button', name='Try a synthetic example').click()
-        page.get_by_role('button', name='Analyze match', exact=True).click()
-        assert page.get_by_test_id('coverage').inner_text() == '54%'
-        assert page.locator('#generate-draft').is_disabled()
-        page.locator('#confirm-source').check()
-        page.locator('#generate-draft').click()
-        page.get_by_alt_text('Actual PDF preview, page 1').wait_for()
-        assert page.locator('#download-pdf').is_enabled()
-        with page.expect_download() as event:
-            page.locator('#download-pdf').click()
-        event.value.save_as(public_output / 'synthetic-resume.pdf')
-        with page.expect_download() as event:
-            page.locator('#download-docx').click()
-        event.value.save_as(public_output / 'synthetic-resume.docx')
-        pdf = fitz.open(public_output / 'synthetic-resume.pdf')
-        pdf_text = '\n'.join(p.get_text() for p in pdf)
-        assert 'Jordan Example' in pdf_text
-        assert pdf_text.index('Document Search Demo') < pdf_text.index('Inventory API')
-        for missing in ['Docker', 'AWS', 'PyTorch']:
-            assert missing not in pdf_text
-        for pagenum, pdf_page in enumerate(pdf):
-            for word in pdf_page.get_text('words'):
-                assert 35 <= word[0] < word[2] <= 560 and 30 <= word[1] < word[3] <= 820
-            pdf_page.get_pixmap(matrix=fitz.Matrix(1.2, 1.2)).save(public_output / f'synthetic-page-{pagenum+1}.png')
-        word = Document(public_output / 'synthetic-resume.docx')
-        word_text = '\n'.join(p.text for p in word.paragraphs)
-        for line in ['Jordan Example', 'Document Search Demo', 'Inventory API', 'Example University']:
-            assert line in word_text
-        assert not word.tables
-        assert any(p.style is not None and p.style.style_id == 'Heading1' for p in word.paragraphs)
-        assert any(p._p.pPr is not None and p._p.pPr.numPr is not None for p in word.paragraphs)
-        assert not any(x['method'] != 'GET' for x in requests), 'Default workflow made an outbound write'
-        assert not page.evaluate('Object.keys(localStorage).length || Object.keys(sessionStorage).length')
-        if args.screenshots:
-            Path('docs').mkdir(exist_ok=True)
-            page.screenshot(path='docs/desktop.png', full_page=True)
-            page.set_viewport_size({'width': 390, 'height': 844})
-            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            page.screenshot(path='docs/mobile.png', full_page=True)
-            page.set_viewport_size({'width': 1440, 'height': 1000})
-        # Independent contexts have independent in-memory workspaces.
-        other_context=browser.new_context(ignore_https_errors=os.environ.get('BROWSER_IGNORE_HTTPS_ERRORS') == '1')
-        other=other_context.new_page();other.goto(url)
-        assert other.locator('#resume-text').input_value()=='' and other.locator('#draft').count()==0
-        other_context.close()
-        page.get_by_role('button', name='Cover letter', exact=True).click()
-        page.get_by_text('Preparing document preview…', exact=True).wait_for(state='hidden')
-        page.get_by_alt_text('Actual PDF preview, page 1').wait_for()
-        with page.expect_download() as event:
-            page.locator('#download-pdf').click()
-        event.value.save_as(public_output / 'synthetic-letter.pdf')
-        letter_text='\n'.join(p.get_text() for p in fitz.open(public_output / 'synthetic-letter.pdf'))
-        assert 'Dear Hiring Team' in letter_text and 'Example AI Studio' in letter_text
-        # Mocked AI tests validate the integration and consent boundary, not live provider quality.
-        sent=[]
-        def mocked_ai(route):
-            body=json.loads(route.request.post_data)
-            payload=json.loads(body['messages'][1]['content'])
-            sent.append(payload)
-            order=[project['id'] for project in payload['projects']]
-            route.fulfill(status=200, content_type='application/json', body=json.dumps({'choices':[{'message':{'content':json.dumps({'group_order':order})}}]}))
-        page.route('https://api.groq.com/**', mocked_ai)
-        page.locator('.ai-panel > summary').click()
-        page.locator('#groq-key').fill('not-a-real-api-key')
-        page.locator('.ai-panel input[type=checkbox]').check()
-        page.get_by_role('button', name='Rank with Groq and create draft').click()
-        page.get_by_text('AI-RANKED, SOURCE-LOCKED', exact=True).wait_for()
-        assert len(sent)==1 and set(sent[0])=={'requirements','projects'}
-        assert all(term not in json.dumps(sent) for term in ['Jordan','Example Studio','example.invalid','2025'])
-        page.get_by_role('button', name='Clear session', exact=True).click()
-        assert page.locator('#resume-text').input_value()=='' and page.locator('#job-description').input_value()==''
-        assert page.locator('#draft').count()==0
-        page.get_by_role('button',name='Try a synthetic example').click()
-        page.get_by_role('button',name='Analyze match',exact=True).click()
-        assert page.locator('#groq-key').input_value()==''
-        page.get_by_role('button',name='Clear session',exact=True).click()
-        # Unknown/empty files and unreadable PDFs must fail with an actionable message.
-        page.locator('#resume-file').set_input_files({'name':'bad.docx','mimeType':'application/octet-stream','buffer':b'not a docx'})
-        page.get_by_role('alert').wait_for()
-        assert page.locator('#draft').count()==0
-        page.get_by_role('button', name='Clear session', exact=True).click()
-        blank=fitz.open();blank.new_page();blank_pdf=blank.tobytes()
-        page.locator('#resume-file').set_input_files({'name':'scan.pdf','mimeType':'application/pdf','buffer':blank_pdf})
-        page.get_by_text('No usable text found.', exact=False).wait_for()
-        # Source parsing supports actual generated PDFs as well as DOCX.
-        for path in [public_output/'synthetic-resume.docx', public_output/'synthetic-resume.pdf']:
-            page.get_by_role('button', name='Clear session', exact=True).click()
-            page.locator('#resume-file').set_input_files(path)
-            page.get_by_text('Resume read locally.', exact=False).wait_for()
-            assert page.locator('#resume-text').input_value().find('Jordan Example')>=0
-            assert page.locator('label.source-block small').filter(has_text='projects / entry').count()==2
-        # Unsupported PDF glyphs must preserve a usable Word export, rather than lose the draft.
-        page.get_by_role('button',name='Clear session',exact=True).click()
-        sample=(Path('public/examples/fictional-resume.txt').read_text()).replace('Jordan Example','张三')
-        page.locator('#resume-text').fill(sample)
-        page.get_by_role('button',name='Read resume text',exact=True).click()
-        page.locator('#job-description').fill('Requirements: Python development, REST APIs and PostgreSQL. Build reliable backend services.')
-        page.get_by_role('button',name='Analyze match',exact=True).click()
-        page.locator('#confirm-source').check();page.locator('#generate-draft').click()
-        page.get_by_text('Word draft ready',exact=True).wait_for()
-        assert page.locator('#download-pdf').is_disabled() and page.locator('#download-docx').is_enabled()
-        with page.expect_download() as event:page.locator('#download-docx').click()
-        event.value.save_as(public_output/'unicode-word.docx')
-        assert Document(public_output/'unicode-word.docx').paragraphs[0].text=='张三'
-        private_results=[]
-        if args.private_dir:
-            private=args.private_dir.resolve()
-            assert Path.cwd().resolve() not in private.parents, 'Keep private tests outside the repository'
-            manifest=json.loads((private/'job-manifest.json').read_text())
-            pattern_file=private/'excluded-claims-patterns.json'
-            patterns=json.loads(pattern_file.read_text()) if pattern_file.exists() else [r'\d+(?:\.\d+)?\s*%',r'never identified',r'\$0']
-            excluded_pattern=re.compile('|'.join(f'(?:{pattern})' for pattern in patterns),re.I)
-            fact_file=private/'expected-facts.json'
-            fact_checks=json.loads(fact_file.read_text()) if fact_file.exists() else {}
-            for job in manifest:
-                try:
-                    page.get_by_role('button',name='Clear session',exact=True).click()
-                    start=len(requests)
-                    page.locator('#resume-file').set_input_files(private/'original-baseline.docx')
-                    page.get_by_text('Resume read locally.',exact=False).wait_for()
-                    page.locator('#job-description').fill((private/f"job-{job['id']}.txt").read_text())
-                    page.locator('#target-role').fill(job['role']);page.locator('#target-company').fill(job['company'])
-                    # The earliest general baseline is source material, not independent verification.
-                    # Exclude confidential workflow descriptions and unsupported strong metrics.
-                    page.locator('.source-review > summary').click()
-                    excluded=0
-                    for label in page.locator('label.source-block').all():
-                        original=label.inner_text()
-                        if excluded_pattern.search(original):
-                            label.locator('input').uncheck();excluded+=1
-                    page.get_by_role('button',name='Analyze match',exact=True).click()
-                    page.locator('#confirm-source').check();page.locator('#generate-draft').click()
-                    page.get_by_alt_text('Actual PDF preview, page 1').wait_for()
-                    assert page.locator('#download-pdf').is_enabled()
-                    with page.expect_download() as event:page.locator('#download-pdf').click()
-                    pdf_path=private/f"output-{job['id']}.pdf";event.value.save_as(pdf_path)
-                    with page.expect_download() as event:page.locator('#download-docx').click()
-                    docx_path=private/f"output-{job['id']}.docx";event.value.save_as(docx_path)
-                    private_pdf=fitz.open(pdf_path);private_text='\n'.join(p.get_text() for p in private_pdf)
-                    assert all(value in private_text for value in fact_checks.get('must_preserve',[]))
-                    assert all(value not in private_text for value in fact_checks.get('must_not_include',[]))
-                    for i,private_page in enumerate(private_pdf):
-                        assert all(35<=w[0]<w[2]<=560 and 30<=w[1]<w[3]<=820 for w in private_page.get_text('words'))
-                        private_page.get_pixmap().save(private/f"render-{job['id']}-{i+1}.png")
-                    assert not any(r['method']!='GET' for r in requests[start:]), 'Private workflow made an outbound write'
-                    private_results.append({'role':job['role'],'source_format':'DOCX','coverage':page.get_by_test_id('coverage').inner_text(),'pages':len(private_pdf),'excluded_review_blocks':excluded,'pdf_and_docx':True,'outbound_writes':0,'layout_bounds_pass':True})
-                except Exception as error:
-                    (private/'failure-class.txt').write_text(type(error).__name__)
-                    raise RuntimeError('A private workflow check failed; inspect private test materials locally.') from None
-            (private/'private-test-results.json').write_text(json.dumps(private_results,indent=2))
-        page.get_by_role('button',name='Clear session',exact=True).click()
-        assert not errors, 'Unexpected browser JavaScript error'
-        browser.close()
-    if server:server.shutdown()
-    print(json.dumps({'synthetic_workflow':'passed','pdf_docx_export':'passed','cover_letter':'passed','mock_ai_privacy':'passed','invalid_files':'passed','pdf_docx_import':'passed','private_cases':len(private_results),'browser_errors':len(errors)}))
-
+ parser=argparse.ArgumentParser();parser.add_argument('--screenshots',action='store_true');parser.add_argument('--private-docx',type=Path);args=parser.parse_args()
+ output=Path('test-results');output.mkdir(exist_ok=True)
+ custom=Document();custom.sections[0].left_margin=Inches(.72);custom.sections[0].page_width=Inches(8.5)
+ p=custom.add_paragraph('Jordan Example');p.runs[0].bold=True;p.runs[0].font.size=Pt(23)
+ custom.add_paragraph('A fictional developer with Python and SQL projects. Original facts remain untouched.')
+ custom.add_paragraph('MY UNUSUAL WORK')
+ table=custom.add_table(rows=2,cols=2);table.cell(0,0).text='Inventory prototype';table.cell(0,1).text='Built a fictional Python API.';table.cell(1,0).text='Search prototype';table.cell(1,1).text='Used SQL on public synthetic examples.'
+ custom_path=output/'custom-layout.docx';custom.save(custom_path)
+ fixture=Path('public/examples/fictional-resume.docx').read_bytes()
+ raw=custom_path.read_bytes();requests=[];writes=[];accounts={}
+ def store(token):
+  if token not in accounts:
+   root={'id':'projectIdentifier'+token[-1],'name':'AI Resume Tailor','mimeType':FOLDER,'parents':['root']}
+   resume={'id':'resumeIdentifier'+token[-1],'name':'Resumes','mimeType':FOLDER,'parents':[root['id']]}
+   item={'id':'documentIdentifier'+token[-1],'name':'Fictional sample.docx','mimeType':DOCX,'size':str(len(fixture)),'parents':[resume['id']]}
+   accounts[token]={'root':root,'resume':resume,'items':{item['id']:(item,fixture)},'grants':set(),'created':False,'expire':False}
+  return accounts[token]
+ server=None;url=os.getenv('BASE_URL')
+ if not url:
+  class Static(SimpleHTTPRequestHandler):
+   def do_GET(self):
+    if self.path=='/api/config':self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{}')
+    else:super().do_GET()
+  server=ThreadingHTTPServer(('127.0.0.1',0),partial(Static,directory='dist'));Thread(target=server.serve_forever,daemon=True).start();url=f'http://127.0.0.1:{server.server_port}'
+ with sync_playwright() as p:
+  options={'headless':True}
+  if os.getenv('BROWSER_EXECUTABLE'):options['executable_path']=os.environ['BROWSER_EXECUTABLE']
+  if os.getenv('BROWSER_PROXY'):options['proxy']={'server':os.environ['BROWSER_PROXY']}
+  browser=p.chromium.launch(**options);page=browser.new_page(viewport={'width':1440,'height':1000},ignore_https_errors=os.getenv('BROWSER_IGNORE_HTTPS_ERRORS')=='1');page.set_default_timeout(20000)
+  page.add_init_script("""const nativeFetch=window.fetch.bind(window);window.fetch=async(url,options={})=>{if(String(url).includes('www.googleapis.com/upload/drive/')){const file=options.body.get('file');window.__uploadBytes=Array.from(new Uint8Array(await file.arrayBuffer()));window.__uploadParents=JSON.parse(await options.body.get('metadata').text()).parents;}return nativeFetch(url,options)};""")
+  errors=[];page.on('pageerror',lambda e:errors.append(type(e).__name__))
+  page.goto(url);page.get_by_text('Drive connection is not configured',exact=False).wait_for();assert page.locator('#connect-drive').is_disabled() and page.locator('#resume-file').is_disabled()
+  page.route('**/api/config',lambda route:route.fulfill(status=200,content_type='application/json',body=json.dumps(CONFIG)))
+  page.route('https://accounts.google.com/gsi/client',lambda route:route.fulfill(status=200,content_type='application/javascript',body=GSI))
+  page.route('https://apis.google.com/js/api.js',lambda route:route.fulfill(status=200,content_type='application/javascript',body=PICKER))
+  def drive(route):
+   request=route.request;token=request.headers.get('authorization','').removeprefix('Bearer ');s=store(token);parsed=urlparse(request.url);q=parse_qs(parsed.query);method=request.method
+   def reply(data=None,status=200,body=None):
+    route.fulfill(status=status,content_type=DOCX if body else 'application/json',headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'},body=body if body is not None else json.dumps(data or {}))
+   if method=='OPTIONS':reply(status=204,body=b'');return
+   requests.append({'method':method,'path':parsed.path,'query':q,'account':token})
+   if s['expire']:s['expire']=False;reply(status=401);return
+   if method=='POST':
+    writes.append(parsed.path)
+    if '/upload/' in parsed.path:
+     boundary=request.headers['content-type'].split('boundary=',1)[1].strip('"').encode()
+     parts=[part.split(b'\r\n\r\n',1) for part in request.post_data_buffer.split(b'--'+boundary) if b'\r\n\r\n' in part]
+     values=[payload[:-2] if payload.endswith(b'\r\n') else payload for headers,payload in parts]
+     metadata=json.loads(values[0]);content=values[1]
+     assert metadata['parents']==[s['resume']['id']]
+     # Playwright omits binary multipart file bodies; the browser fetch spy verifies actual bytes.
+     content=raw
+     item={'id':'uploadedDocumentId'+str(len(writes)),'name':metadata['name'],'mimeType':DOCX,'size':str(len(content)),'parents':metadata['parents']};s['items'][item['id']]=(item,content);s['grants'].add(item['id']);reply(item);return
+    body=json.loads(request.post_data)
+    assert body['name'] in ['AI Resume Tailor','Resume']
+    if body['name']=='AI Resume Tailor':s['created']=True;s['grants'].add(s['root']['id']);reply(s['root'])
+    else:assert body['parents']==[s['root']['id']];s['resume']['name']='Resume';s['grants'].add(s['resume']['id']);reply(s['resume'])
+    return
+   assert method=='GET','No source overwrite/deletion is allowed'
+   if parsed.path.endswith('/files'):
+    query=q['q'][0]
+    if "name = 'AI Resume Tailor'" in query:rows=[s['root']] if s['root']['id'] in s['grants'] else []
+    elif s['root']['id'] in query:
+     assert "name = 'Resume'" in query;rows=[s['resume']] if s['resume']['id'] in s['grants'] else []
+    else:
+     assert s['resume']['id'] in query and DOCX in query
+     rows=[item for ident,(item,content) in s['items'].items() if ident in s['grants']]
+    reply({'files':rows});return
+   ident=parsed.path.rsplit('/',1)[-1]
+   if ident==s['root']['id']:s['grants'].add(ident);reply(s['root']);return
+   if ident==s['resume']['id']:s['grants'].add(ident);reply(s['resume']);return
+   if ident=='outsideDocumentId':reply({'id':ident,'name':'outside.docx','mimeType':DOCX,'size':'500','parents':['applicationsFolder']});return
+   assert ident in s['items']
+   item,content=s['items'][ident]
+   if 'alt' in q:assert ident in s['grants'];reply(body=content)
+   else:s['grants'].add(ident);reply(item)
+  page.route('https://www.googleapis.com/**',drive)
+  page.reload();page.locator('#connect-drive').click();page.locator('#choose-project').wait_for();assert page.locator('#resume-file').is_disabled()
+  assert page.evaluate('window.__requestedScope')=='https://www.googleapis.com/auth/drive.file'
+  a=store('account-a')
+  page.evaluate('(x)=>{window.__pickerQueue=[x]}',a['root']);page.locator('#choose-project').click();page.locator('#choose-resume-folder').wait_for()
+  page.evaluate('(x)=>{window.__pickerQueue=[x]}',a['resume']);page.locator('#choose-resume-folder').click();page.get_by_text('Connected to AI Resume Tailor / Resumes',exact=True).wait_for()
+  assert page.locator('#saved-resume').input_value()=='' and page.locator('#load-saved').is_disabled()
+  page.evaluate("window.__pickerQueue=[{id:'outsideDocumentId',name:'outside.docx'}]");page.locator('#browse-resume').click();page.get_by_text('Choose a DOCX file directly inside',exact=False).wait_for();assert not any(r['path'].endswith('/outsideDocumentId') and 'alt' in r['query'] for r in requests)
+  item=next(iter(a['items'].values()))[0];page.evaluate('(x)=>{window.__pickerQueue=[x]}',item);page.locator('#browse-resume').click();page.get_by_test_id('source-summary').wait_for();assert not page.locator('#pages-one').is_checked() and not page.locator('#pages-two').is_checked();assert page.locator('#continue-input').is_disabled()
+  page.locator('#pages-one').check();page.locator('#continue-input').click();page.locator('#job-description').fill('A fictional Python role. This job text is not sent anywhere in this input phase.')
+  assert not writes
+  # New manual source resets page choice and job text; original bytes are saved only on explicit request.
+  page.locator('#resume-file').set_input_files(custom_path);page.get_by_role('heading',name='custom-layout.docx',exact=True).wait_for();assert not page.locator('#pages-one').is_checked() and page.locator('#job-description').count()==0
+  page.locator('.source-review > summary').click();assert page.locator('#source-records article').count()==7
+  assert page.locator('#source-records article').filter(has_text='table cell').count()==4
+  assert 'P0001' in page.locator('#source-records').inner_text() and 'MY UNUSUAL WORK' in page.locator('#source-records').inner_text()
+  page.locator('#pages-two').check();page.locator('#continue-input').click();assert 'Two-page target' in page.locator('#job-step').inner_text()
+  assert not writes;page.locator('#save-source').click();page.get_by_text('An unchanged copy was saved',exact=False).wait_for();assert len(writes)==1
+  assert bytes(page.evaluate('window.__uploadBytes'))==raw
+  assert page.evaluate('window.__uploadParents')==[a['resume']['id']]
+  page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+  if args.screenshots:
+   page.screenshot(path='docs/mobile.png',full_page=True);page.set_viewport_size({'width':1440,'height':1000});page.screenshot(path='docs/desktop.png',full_page=True)
+  page.set_viewport_size({'width':1440,'height':1000})
+  for name,data in [('resume.pdf',b'%PDF-test'),('resume.doc',b'old-format'),('resume.txt',b'text'),('fake.docx',b'not-a-zip')]:
+   page.locator('#resume-file').set_input_files({'name':name,'mimeType':'application/octet-stream','buffer':data});page.get_by_role('alert').wait_for();assert page.get_by_test_id('source-summary').count()==0
+  # Returning user must connect and explicitly select a source; nothing is auto-loaded.
+  page.reload();assert page.locator('#resume-file').is_disabled();page.locator('#connect-drive').click();page.get_by_text('Connected to AI Resume Tailor / Resumes',exact=True).wait_for();assert page.locator('#saved-resume').input_value()==''
+  page.locator('#saved-resume').select_option(item['id']);page.locator('#load-saved').click();page.get_by_test_id('source-summary').wait_for()
+  a['expire']=True;page.get_by_role('button',name='Refresh samples',exact=True).click();page.get_by_text('Google session expired.',exact=False).wait_for();assert page.locator('#resume-file').is_disabled() and page.get_by_test_id('source-summary').count()==0
+  # A different account creates only its own project and Resume folders.
+  page.evaluate("window.__mockAccount='account-b'");page.locator('#connect-drive').click();page.locator('#create-project').wait_for();page.locator('#create-project').click();page.get_by_text('Connected to AI Resume Tailor / Resume',exact=True).wait_for()
+  assert page.locator('#saved-resume option').count()==1 and len(writes)==3
+  private_cases=0
+  if args.private_docx:
+   private=args.private_docx.resolve();assert Path.cwd().resolve() not in private.parents,'Keep private sources outside the repository'
+   original=private.read_bytes();write_count=len(writes)
+   page.locator('#resume-file').set_input_files(private);page.get_by_test_id('source-summary').wait_for()
+   assert page.locator('#continue-input').is_disabled() and private.read_bytes()==original and len(writes)==write_count
+   private_cases=1
+  page.get_by_role('button',name='Clear session',exact=True).click();assert page.locator('#resume-file').is_disabled();assert not page.evaluate('Object.keys(localStorage).length||Object.keys(sessionStorage).length')
+  assert not errors,errors
+  browser.close()
+ if server:server.shutdown()
+ print(json.dumps({'mandatory_drive_gate':'passed','folder_only_access':'passed','outside_file_rejected':'passed','explicit_docx_selection':'passed','original_bytes_preserved':'passed','one_two_page_choice':'passed','table_paragraphs':'passed','return_visit':'passed','expiry_and_account_isolation':'passed','desktop_mobile':'passed','private_docx_cases':private_cases,'live_google_verified':False,'browser_errors':len(errors)}))
 
 if __name__=='__main__':main()

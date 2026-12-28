@@ -1,13 +1,15 @@
-# Data handling and security scope
+# Security and privacy scope
 
-- Resume imports, keyword analysis, default tailoring, PDF/DOCX generation and preview happen in the browser. No application upload endpoint or resume database exists.
-- The app does not intentionally use localStorage, sessionStorage, cookies, analytics, error-reporting services or automatic cloud persistence for resume data. The host receives ordinary page/asset requests and can retain access logs.
-- Clear/reload drops application references. This is not secure erasure, and it does not delete downloads, browser history, clipboard contents, device backups or information visible to browser extensions.
-- Optional Groq use is explicit. A key is kept in React state, sent only in the Authorization header directly to Groq and cleared with the session. Do not use this option on an untrusted/shared device. The request contains only anonymous catalog-skill summaries, not source document text or contact details.
-- AI responses are untrusted data. Only a complete permutation of supplied group IDs is accepted. Response text cannot become a qualification or document paragraph.
-- Import bounds, a DOCX central-directory preflight and visible failures reduce parser abuse risk. They are not a malware scanner, complete decompression sandbox or guarantee against every malicious file. Use trusted resume files; keep parsers updated.
-- Files are extracted as text. Converted DOCX HTML is never inserted into the application DOM. Images are replaced with inert data URLs, and only detached text content is used. Uploaded active content/macros are not executed.
-- Generated documents are rebuilt rather than copying original metadata, macros, embedded files or external relationships. DOCX uses ordinary paragraphs/headings/bullets; PDFs contain text/fonts, not scripts or attachments.
-- The configured CSP permits application assets and the optional Groq API. No private material belongs in `public/`, screenshots, tests, issue reports, logs or Git history.
+The application accepts DOCX only, requires user Drive access and uses per-file `drive.file` authorization. Folder/file metadata and direct parent relationships are validated before downloads. There is no full-Drive scan, recursive fallback, Applications access or source overwrite/delete operation. Cover-letter templates are read only after resume approval.
 
-Report a security issue privately to the repository owner through an available private GitHub channel. Do not attach personal resumes, tokens or exploit payloads containing someone else's data to a public issue.
+Tokens and documents stay in browser memory. Server requests transiently carry the Drive bearer token for project-folder authorization; the token is never forwarded to Groq, stored in an application database or included in URLs. The server caches only an authorization hash briefly. Server-side Groq/converter keys must never be prefixed `VITE_`, committed, or returned by `/api/config`. That endpoint returns public Google settings and readiness booleans only.
+
+AI processing requires consent. Users can withhold paragraphs before classification. Contact patterns are masked, which does not anonymize work history or names. PDF conversion requires separate consent because the full edited document, including contact details, passes through Vercel to the token-protected converter. Temporary files and the LibreOffice profile are removed after each request. No body/file logging is implemented. Provider/hosting technical logs and memory behavior have independent retention; secure erasure is not promised.
+
+Inputs are bounded to 2 MB with archive-entry and uncompressed-size limits. Macro/encrypted/traversal content and DTD/entity declarations are rejected. Conversion rejects active/external resource fields and unsupported embedded programs. StaticMetafile icon wrappers with existing local image fallbacks are removed only from a temporary conversion copy; the original Word output is unchanged. These controls are not an antivirus or complete document sandbox. Complex linked/field/drawing paragraphs are retained but cannot be edited by the browser engine.
+
+Same-origin POST endpoints, payload/time limits, transient Google authorization and a per-token in-memory request limit reduce casual misuse. The rate limit is not a distributed quota or comprehensive abuse-protection system. Groq calls have no automatic retries or alternate providers. Model text is validated, then still requires human review; known-term guards cannot prove all facts true. Correct classification and an honest original source remain essential.
+
+Public fixtures/screenshots contain fictional data only. No private resume, contact detail, Drive identifier, saved notebook output or credential belongs in commits/issues. Report problems privately to the repository owner without attaching real documents or keys.
+
+Live Google integration and real Groq/converter deployment remain pending; mocked tests are documented as such. The staged branch does not replace production while mandatory configuration is absent.

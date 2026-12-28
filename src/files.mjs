@@ -1,4 +1,4 @@
-export const MAX_FILE_BYTES=5_000_000;
+export const MAX_FILE_BYTES=2_000_000;
 export function validateDocxZip(buffer) {
  const view=new DataView(buffer); if(view.byteLength<22||view.getUint32(0,true)!==0x04034b50)throw new Error('This is not a valid DOCX archive.');
  let eocd=-1;
@@ -19,54 +19,67 @@ export function validateDocxZip(buffer) {
  if(!document)throw new Error('Archive does not contain a Word document.');
  return true;
 }
-export async function extractResume(file) {
- if(!file||!file.size||file.size>MAX_FILE_BYTES)throw new Error('Choose a nonempty PDF, DOCX or TXT file of at most 5 MB.');
- const extension=file.name.split('.').at(-1).toLowerCase();const buffer=await file.arrayBuffer();let text='';
- if(extension==='txt') {
-  try{text=new TextDecoder('utf-8',{fatal:true}).decode(buffer);}catch{throw new Error('Text files must use UTF-8 encoding.');}
- } else if(extension==='docx') {
-  validateDocxZip(buffer);
-  try {
-   const {default:mammoth}=await import('mammoth/mammoth.browser.js');
-   if(typeof DOMParser==='undefined')text=(await mammoth.extractRawText({arrayBuffer:buffer})).value;
-   else {
-    // Preserve native list markers while extracting plain text, never rendered HTML.
-    // Images are replaced with inert data URLs before parsing the detached document.
-    const converted=await mammoth.convertToHtml({arrayBuffer:buffer},{convertImage:mammoth.images.imgElement(async()=>({src:'data:,'}))});
-    const root=new DOMParser().parseFromString(converted.value,'text/html');
-    text=[...root.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6')]
-     .filter(node=>node.tagName==='LI'||!node.closest('li'))
-     .map(node=>{
-      const copy=node.cloneNode(true);copy.querySelectorAll('ul,ol').forEach(x=>x.remove());
-      copy.querySelectorAll('br').forEach(x=>x.replaceWith('\n'));
-      return (node.tagName==='LI'?'- ':'')+copy.textContent;
-     }).join('\n');
+const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+function direct(node,name){return [...node.children].filter(n=>n.namespaceURI===W&&n.localName===name);}
+function paragraphText(node){
+ let text='';
+ function walk(current){
+  if(current.nodeType!==1)return;
+  if(current.namespaceURI===W){
+   if(['drawing','pict','object','del'].includes(current.localName))return;
+   if(current.localName==='t'){text+=current.textContent;return;}
+   if(current.localName==='tab'){text+='\t';return;}
+   if(['br','cr'].includes(current.localName)){text+='\n';return;}
+  }
+  for(const child of current.childNodes)walk(child);
+ }
+ walk(node);return text.trim();
+}
+export function parseWordXml(xml,stylesXml='',Parser=globalThis.DOMParser){
+ if(!Parser)throw new Error('Word parsing needs a browser XML parser.');
+ if(/<!DOCTYPE|<!ENTITY/i.test(xml+stylesXml))throw new Error('Unsupported Word XML declarations.');
+ const parser=new Parser(),doc=parser.parseFromString(xml,'application/xml');
+ if(doc.getElementsByTagName('parsererror').length)throw new Error('This Word document contains invalid XML.');
+ const body=doc.getElementsByTagNameNS(W,'body')[0];if(!body)throw new Error('This is not a Word document body.');
+ const styles=new Map();
+ if(stylesXml){const s=parser.parseFromString(stylesXml,'application/xml');if(s.getElementsByTagName('parsererror').length)throw new Error('Invalid Word styles XML.');for(const node of s.getElementsByTagNameNS(W,'style')){const name=direct(node,'name')[0]?.getAttributeNS(W,'val');styles.set(node.getAttributeNS(W,'styleId'),name);}}
+ const records=[],paragraphNodes=new Map();let tables=0;
+ function container(node,path){
+  let p=0,t=0;
+  for(const child of node.children){
+   if(child.namespaceURI!==W)continue;
+   if(child.localName==='p'){
+    const location=`${path}/p${++p}`,text=paragraphText(child);if(!text)continue;
+    const props=direct(child,'pPr')[0],styleId=props?direct(props,'pStyle')[0]?.getAttributeNS(W,'val')||'Normal':'Normal';
+    const id=`P${String(records.length+1).padStart(4,'0')}`;paragraphNodes.set(id,child);
+    const complex=['drawing','pict','object','fldChar','instrText','hyperlink'].some(tag=>child.getElementsByTagNameNS(W,tag).length>0);
+    records.push({id,text,complex,style:styles.get(styleId)||styleId,styleId,location,list:!!props&&direct(props,'numPr').length>0});
+   }else if(child.localName==='tbl'){
+    tables++;const table=++t;let row=0;
+    for(const tr of direct(child,'tr')){row++;let cell=0;for(const tc of direct(tr,'tc'))container(tc,`${path}/t${table}/r${row}/c${++cell}`);}
    }
   }
-  catch{throw new Error('Could not read this DOCX. Try an unencrypted Word document or paste its text.');}
- } else if(extension==='pdf') {
-  if(new TextDecoder().decode(buffer.slice(0,5))!=='%PDF-')throw new Error('This is not a valid PDF file.');
-  const { getDocument,GlobalWorkerOptions }=await import('pdfjs-dist/build/pdf.mjs');
-  GlobalWorkerOptions.workerSrc=(await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-  const task=getDocument({data:new Uint8Array(buffer),isEvalSupported:false,useSystemFonts:false,disableFontFace:true});
-  let pdf;
-  try {
-   pdf=await task.promise;
-   if(pdf.numPages>10)throw new Error('Use a resume of at most 10 pages.');
-   for(let i=1;i<=pdf.numPages;i++) {
-    const page=await pdf.getPage(i);const content=await page.getTextContent();let y=null;
-    for(const item of content.items) {
-     if(!('str' in item))continue;
-     const nextY=Math.round(item.transform[5]);if(y!==null&&Math.abs(y-nextY)>3)text+='\n';
-     text+=item.str+(item.hasEOL?'\n':' ');y=nextY;
-     if(text.length>30000)throw new Error('Extracted text exceeds the 30,000 character limit.');
-    }
-    text+='\n';
-   }
-  }catch(error){throw new Error(error.name==='PasswordException'?'Unlock the PDF locally before uploading it.':error.message||'Could not read this PDF.');}
-  finally{if(pdf)await pdf.destroy();else await task.destroy();}
-  if(text.trim().length<50)throw new Error('No usable text found. Scanned/image PDFs need OCR first; use DOCX or paste verified text.');
- } else throw new Error('Supported files: PDF, DOCX and UTF-8 TXT.');
- if(text.length>30000)throw new Error('Extracted text exceeds the 30,000 character limit.');
- return text;
+ }
+ container(body,'body');
+ const text=records.map(r=>r.text).join('\n');
+ if(text.length>30000||records.length>400)throw new Error('Resume exceeds 30,000 characters or 400 paragraphs.');
+ if(text.replace(/\s/g,'').length<50)throw new Error('This DOCX has too little readable text.');
+ return{records,text,tables,xmlDocument:doc,paragraphNodes,hasUnparsedShapes:doc.getElementsByTagNameNS(W,'drawing').length>0||doc.getElementsByTagNameNS(W,'pict').length>0};
+}
+export function validateWordFile(file){
+ if(!file||!Number.isFinite(file.size)||!file.size||file.size>MAX_FILE_BYTES)throw new Error('Choose a nonempty DOCX resume of at most 2 MB.');
+ if(typeof file.name!=='string'||!/\.docx$/i.test(file.name))throw new Error('Only .docx Word documents are accepted. PDF, DOC, TXT and other inputs are not supported.');
+}
+export async function readDocx(file){
+ validateWordFile(file);const originalBytes=await file.arrayBuffer();validateDocxZip(originalBytes);
+ const {default:JSZip}=await import('jszip');let zip;
+ try{zip=await JSZip.loadAsync(originalBytes);}catch{throw new Error('Could not read this DOCX archive.');}
+ const contents=zip.file('[Content_Types].xml'),document=zip.file('word/document.xml');
+ if(!contents||!document)throw new Error('The file is not a complete DOCX Word document.');
+ const types=await contents.async('string');
+ if(!types.includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml')||/macroEnabled/i.test(types))throw new Error('Only standard, macro-free DOCX documents are accepted.');
+ const xml=await document.async('string'),styles=await zip.file('word/styles.xml')?.async('string')||'';
+ if(xml.length>2000000||styles.length>2000000)throw new Error('This DOCX structure exceeds supported limits.');
+ const result=parseWordXml(xml,styles);
+ return{...result,file,originalBytes,filename:file.name,origin:'computer'};
 }

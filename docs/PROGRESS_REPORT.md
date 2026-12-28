@@ -1,56 +1,28 @@
-# AI Resume Tailor progress report
+# AI Resume Tailor — reviewed tailoring and template exports
 
-Date: **December 27, 2026**. This public report contains implementation and aggregate verification only. Personal resumes and actual private test outputs are not included.
+Updated December 28, 2026 (Asia/Karachi).
 
-## Starting point
+## What was wrong
 
-The existing project was a substantial Colab notebook, not an empty prototype. It already had resume parsing, Groq-driven job analysis and editing, a Gradio review interface, cover letters, document rendering and Google Drive/Sheets storage. It depended on a running Colab session, one connected Google account, a provider key and LibreOffice.
+The earlier web adaptation replaced too much of the notebook: it emphasized keyword matching and a new document layout instead of classifying the original Word paragraphs, making constrained proposals and patching the original template. The latest 39-cell notebook was therefore audited as the reference. It uses local Qwen on Colab, not a configured Groq web key. Its validation also allowed an unsupported added skill, matched Java inside JavaScript, and flattened mixed formatting during replacement.
 
-The main problem was factual safety: the prompt assumed applicants had confirmed every job skill, and the skill builder accepted additions from the job description. A fictional regression reproduced this: Kubernetes could be added to a resume listing only Python, SQL and JavaScript. Other editor callbacks could bypass the notebook's own checks.
+The first correction restored mandatory user Drive access, project/Resume boundaries, DOCX-only source selection and explicit one-/two-page choice. This follow-up restores the requested generative/review/export phase while retaining that input flow and the existing visual design.
 
-## What changed, and how
+## What changed and why
 
-| Before | What we did | How it works now |
-| --- | --- | --- |
-| Requirements could become applicant claims | Separated job requirements from source evidence | Each keyword match links to included source block IDs; absent terms remain gaps |
-| Model edits and manual callbacks had different safety paths | Added one final source-locked plan validator | Every included block appears once with original facts/context; only skills-item permutations may alter text |
-| An edited project bullet could lose its context | Kept project groups intact | Ranking moves the heading and its evidence together; employment entries retain their original order |
-| Contact regexes were treated as anonymization | Minimized the optional AI payload structurally | Only catalog skill names, priority labels and anonymous project IDs/mentions are sent |
-| Shared runtime/cloud persistence | Built a static browser-local app | Files and drafts are handled in page memory; no resume backend or Google account integration |
-| Notebook tunnel and setup steps | Added a maintained responsive frontend | React/Vite build, structured steps, accessible controls, mobile layout and synthetic onboarding examples |
-| Rendering required a server-side office suite | Added browser-native document generation | Selectable PDF text with embedded fonts, native Word headings/bullets and preview of the actual PDF |
-| Page fitting could undo edits or distort layout | Allowed readable multi-page output | Normal text size, wrapping, page margins and visible page count |
-| App logging implied an application workflow | Replaced side effects with an optional local draft CSV | Formula-safe cells and status “Draft - not sent”; no employer contact |
-| No web-app release checks | Added automated tests and browser acceptance checks | Source invariants, API schema/error cases, file limits, real downloads, import round-trips and CI |
+1. **Reviewed structure:** stable body/table paragraph IDs feed Groq classification. The user reviews types before tailoring, because misclassified history could weaken edit protection. Confidential paragraphs can be withheld before the first call; they stay unchanged in Word.
+2. **Job analysis and evidence coverage:** Groq extracts real requirements with exact job-post quotes. Required/preferred keyword coverage is calculated consistently before/after. Experience and education are shown separately; the app does not call the number an ATS/hiring prediction.
+3. **Constrained audit proposals:** only title, summary, skills and project descriptions are AI-editable. Server checks protect locked/omitted/complex paragraphs, existing skills, numbers, known technologies, seniority and project boundaries. Uncertain skills are listed separately. These guards and human review reduce mistakes but cannot certify all facts.
+4. **Comparison and edits:** each proposal shows the wording it was based on, its replacement and source IDs. Acceptance is explicit. Original/current comparisons remain available. Wording can be edited in place; protected-field manual corrections are explicitly enabled by the applicant. Changes invalidate previous approval/PDF results.
+5. **Original-template Word output:** approved text patches the uploaded DOCX rather than recreating its layout. Untouched ZIP parts stay byte-identical. Token alignment preserves mixed label/body run formatting. Font/size/margin changes are optional user choices, never automatic fitting.
+6. **Actual PDF preview:** a token-protected LibreOffice converter is prepared. It renders an isolated temporary copy, counts pages and cleans up afterward. Full document transfer needs separate user consent. Page overflow is visible and blocks downloads after rendering; Word without rendering explicitly has unverified pagination. Three static embedded icons in the supplied letter use their existing image fallbacks only in the conversion copy; original Word parts remain unchanged. Other embedded programs fail closed.
+7. **Cover letter after resume approval:** only then is the project’s existing cover-letter template folder read. Groq adapts that DOCX using the accepted resume, retaining paragraph count/order/structure and locked identity/signature. Every proposal needs a decision before export. Applications remains untouched.
+8. **Key separation:** Groq/converter secrets stay server-side. The browser receives public Google settings and readiness flags only. Transient Drive-token verification is disclosed; the token is never sent to Groq. Requests have consent, origin, payload, time and basic in-memory rate limits.
 
-## What was tested
+## Evidence and limits
 
-All **36 Node tests passed**. The local acceptance run completed the fictional workflow and three private real-job-description cases. Tests covered input, evidence/gaps, generation, actual PDF preview, PDF/DOCX download, conservative cover-letter output, session isolation and clearing, and Word fallback when PDF glyphs are unsupported. Default/private workflows made no outbound writes. Desktop/mobile checks found no page-width overflow or JavaScript errors.
+51 Node tests, five converter tests, input/full desktop/mobile browser suites, the production build and dependency audit pass. Browser Google/Groq responses are mocked. Actual local LibreOffice rendering and private original/template preservation were checked. No private source, contact details, Drive IDs or real private output was published. See [validation](VALIDATION.md) for the exact scope.
 
-Generated PDF text and bounds were checked; Word structure was read independently and output rendered. Private inputs were sourced from an earlier general baseline and compared with another version. Confidential workflow details and unsupported strong metrics were excluded from the test drafts. Original files were preserved; no later tailored resume was accepted as proof of new qualifications.
+Live Google access is still blocked by missing dedicated OAuth/Picker configuration and Google Cloud console HTTP 403. The owner is adding `GROQ_API_KEY`; no real provider response is yet verified. PDF service creation was rejected by automatic approval review because clear approval for transferring edited DOCX bytes was absent; a specific question is pending. No Render converter/paid resource has been created. The previous production release is left in place while this branch is staged for review.
 
-The optional Groq integration was tested with mocked success, invalid response, authentication, rate-limit, service and abort conditions. **Live model behavior remains unverified without a key.** The app remains fully usable in local mode.
-
-Dependency inspection found vulnerable development/parser versions during implementation. They were updated to patched versions, with an exact esbuild override and locked dependencies. The final recorded npm audit reported zero advisories; future versions/advisories still require maintenance.
-
-## Why this is useful to show a recruiter
-
-The project demonstrates an end-to-end document workflow, client-side parsing/export, state and privacy design, constrained AI integration, invariants that can be tested, and honest evaluation. It explains what a score means and records limitations rather than claiming universal ATS compatibility or guaranteed employment outcomes.
-
-## What remains
-
-1. A live Groq test requires an applicant's own existing key and consent. No key or paid provider was configured for deployment.
-2. Arbitrary rewriting is deliberately absent. Adding it safely would require a different evidence/claim-verification design, not a stronger prompt alone.
-3. Section/group detection, keyword extraction and negation handling remain heuristic. More diverse anonymized templates and languages would improve coverage.
-4. Scanned PDFs need OCR outside the app. Complex-script PDF shaping and all multilingual fonts are not implemented.
-5. The app cannot independently verify source qualifications, dates, metrics, work authorization or eligibility. Review remains essential.
-6. Word/ATS implementations vary. Native structures and clean text were checked; universal parsing compatibility and real recruiting outcomes were not.
-7. The site uses free static hosting; free-plan quotas and policies can change. It has no paid backend, database or inference requirement.
-
-See [README](https://github.com/Ali-irtza/AI-Resume-Tailor#readme), [notebook audit](https://github.com/Ali-irtza/AI-Resume-Tailor/blob/main/docs/NOTEBOOK_AUDIT.md) and [validation notes](https://github.com/Ali-irtza/AI-Resume-Tailor/blob/main/docs/VALIDATION.md) for setup, evidence and exact scope.
-
-## Release status
-
-The application is deployed on Vercel Hobby at https://ali-irtza-resume-tailor.vercel.app/. Public access was explicitly approved by the owner. The full synthetic acceptance workflow passed against the live site. Source is published at https://github.com/Ali-irtza/AI-Resume-Tailor, with synthetic screenshots, setup instructions, audit and validation notes. The owner approved the existing GitHub commit email in commit metadata; global account settings were left unchanged. No paid resources were added.
-
-The first hosted CI run exposed a Python cache-path configuration issue after its Node tests, audit and build had passed. The workflow now points explicitly to `requirements-browser.txt`. This was a CI setup defect rather than an application failure.
+Remaining work is live Google configuration, owner-key readiness/redeployment, explicit converter authorization/deployment, real end-to-end checks and real-job output quality review. Free-tier quotas/availability apply. There is no promise of perpetual free service, fully verified source facts, identical Word/LibreOffice pagination, or complete support for complex Word constructs. No employer contact/application sending is implemented.
