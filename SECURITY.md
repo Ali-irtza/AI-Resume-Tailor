@@ -1,13 +1,15 @@
-# Data handling and security scope
+# Security and privacy scope
 
-- Resume imports, keyword analysis, default tailoring, PDF/DOCX generation and preview happen in the browser. No application upload endpoint or resume database exists.
-- The app does not intentionally use localStorage, sessionStorage, cookies, analytics, error-reporting services or automatic cloud persistence for resume data. The host receives ordinary page/asset requests and can retain access logs.
-- Clear/reload drops application references. This is not secure erasure, and it does not delete downloads, browser history, clipboard contents, device backups or information visible to browser extensions.
-- Optional Groq use is explicit. A key is kept in React state, sent only in the Authorization header directly to Groq and cleared with the session. Do not use this option on an untrusted/shared device. The request contains only anonymous catalog-skill summaries, not source document text or contact details.
-- AI responses are untrusted data. Only a complete permutation of supplied group IDs is accepted. Response text cannot become a qualification or document paragraph.
-- Import bounds, a DOCX central-directory preflight and visible failures reduce parser abuse risk. They are not a malware scanner, complete decompression sandbox or guarantee against every malicious file. Use trusted resume files; keep parsers updated.
-- Files are extracted as text. Converted DOCX HTML is never inserted into the application DOM. Images are replaced with inert data URLs, and only detached text content is used. Uploaded active content/macros are not executed.
-- Generated documents are rebuilt rather than copying original metadata, macros, embedded files or external relationships. DOCX uses ordinary paragraphs/headings/bullets; PDFs contain text/fonts, not scripts or attachments.
-- The configured CSP permits application assets and the optional Groq API. No private material belongs in `public/`, screenshots, tests, issue reports, logs or Git history.
+This input-only branch has no resume-processing backend, model request, database or employer-contact action. Only public Google client configuration is returned by `/api/config`; provider/client secrets must never be exposed there or with a `VITE_` prefix.
 
-Report a security issue privately to the repository owner through an available private GitHub channel. Do not attach personal resumes, tokens or exploit payloads containing someone else's data to a public issue.
+Google Drive connection is mandatory and uses only `drive.file`, with account choice/consent handled by Google. Existing folders/files are authorized through Google Picker. The app accepts only the AI Resume Tailor folder and a directly nested Resume/Resumes folder. Every source download checks direct parent, DOCX MIME and extension before fetching bytes. Sibling-folder content, shortcuts and recursive/whole-Drive fallbacks are excluded.
+
+Manual DOCX files are bounded to 2 MB. ZIP-directory checks reject encryption, macros, traversal names, excessive entry counts and oversized declared uncompressed data. Only Word XML needed for input preview is read. DTD/entity declarations are rejected; text is displayed through React, not inserted as HTML. These checks are not an antivirus or a complete decompression sandbox. Do not process untrusted executable attachments.
+
+OAuth tokens stay in memory and are attached as authorization headers to Google API requests. Disconnect clears token/folder/source state and aborts in-flight requests. No credential is placed in app URLs or browser persistent storage. Google's own SDK/account behavior is outside the app's storage guarantees.
+
+Saving requires an explicit user action and creates an unchanged copy in the selected Resume folder. Originals are never patched or deleted. Browser/device temporary memory and hosting technical logs have independent behavior; secure erasure is not claimed.
+
+Real Google integration remains unverified until dedicated OAuth/Picker configuration is registered. Current tests simulate Google consent and file APIs and verify boundaries/bytes/session isolation. The public production release is not replaced by this blocked staging branch.
+
+Report issues privately to the repository owner without attaching real resumes, access tokens or provider keys to public issues.
