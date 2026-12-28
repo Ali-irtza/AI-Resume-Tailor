@@ -1,6 +1,6 @@
 # Validation of the staged workflow
 
-Checked December 29, 2026 (Asia/Karachi). Public fixtures and screenshots are fictional. Private resume/template files, outputs, contacts and Drive IDs are not published.
+Checked December 28, 2026 (Asia/Karachi). Public fixtures and screenshots are fictional. Private resume/template files, outputs, contacts and Drive IDs are not published.
 
 ## Automated results
 

@@ -1,6 +1,6 @@
 # AI Resume Tailor — reviewed tailoring and template exports
 
-Updated December 29, 2026 (Asia/Karachi).
+Updated December 28, 2026 (Asia/Karachi).
 
 ## What was wrong
 
